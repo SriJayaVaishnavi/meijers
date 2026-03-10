@@ -1,4 +1,6 @@
-row_id,timestamp,po_number,receipt_status,proof_of_delivery_link
-EDI_401,2024-05-28T09:00:00,PO_99182,Received,POD_B5512.pdf
-EDI_402,2024-05-30T11:00:00,PO_99185,Shortage,POD_B5515.pdf
-EDI_403,2024-06-01T15:00:00,PO_99190,Received,POD_B5520.pdf
+row_id,timestamp,po_number,claim_id,receipt_quantity,receipt_status,dock_receipt_id,proof_of_delivery_link
+EDI_401,2024-05-28T09:00:00,PO_99182,CLM_8849,85,Received,DR_8821,POD_B5512.pdf
+EDI_402,2024-05-30T11:00:00,PO_99185,CLM_1022,28,Shortage,DR_8825,POD_B5515.pdf
+EDI_403,2024-06-01T15:00:00,PO_99190,CLM_4055,75,Received,DR_8830,POD_B5520.pdf
+EDI_404,2024-06-07T10:00:00,PO_99201,CLM_7710,450,Shortage,DR_8835,POD_B5528.pdf
+EDI_405,2024-06-09T14:00:00,PO_99210,CLM_2290,180,Shortage,DR_8840,POD_B5535.pdf

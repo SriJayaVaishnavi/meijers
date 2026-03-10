@@ -141,11 +141,260 @@ async def websocket_endpoint(websocket: WebSocket):
     except:
         active_connections.remove(websocket)
 
+# ═══════════════════════════════════════════════════════
+# NEW ENDPOINTS: Margin Protector + Revenue Recovery
+# (Existing /queue, /analyze, /ws endpoints are UNTOUCHED above)
+# ═══════════════════════════════════════════════════════
+
+@app.get("/labor-data")
+async def get_labor_data():
+    """Returns department-level labor variance data + KPIs from mock CSVs."""
+    sap_df = pd.read_csv("data/mock_sap_pl.csv")
+    pos_df = pd.read_csv("data/mock_pos_sales.csv")
+    
+    departments = []
+    total_actual = 0
+    total_budget = 0
+    
+    for _, row in sap_df.iterrows():
+        dept = row["department"]
+        pos_match = pos_df[pos_df["department"] == dept]
+        promo = pos_match.iloc[0]["event_name"] if len(pos_match) > 0 else "None"
+        promo_flag = pos_match.iloc[0]["promo_flag"] if len(pos_match) > 0 else "NONE"
+        tx_count = int(pos_match.iloc[0]["transaction_count"]) if len(pos_match) > 0 else 0
+        
+        total_actual += row["actual_hours"]
+        total_budget += row["budget_hours"]
+        
+        departments.append({
+            "row_id": row["row_id"],
+            "department": dept,
+            "actual_hours": int(row["actual_hours"]),
+            "budget_hours": int(row["budget_hours"]),
+            "variance_pct": float(row["variance_pct"]),
+            "variance_hours": int(row["actual_hours"] - row["budget_hours"]),
+            "promo": promo,
+            "promo_flag": promo_flag,
+            "transaction_count": tx_count
+        })
+    
+    total_variance = total_actual - total_budget
+    margin_impact = round((total_variance / total_budget) * 1.7, 2)
+    
+    return {
+        "kpis": {
+            "budgeted_hours": int(total_budget),
+            "actual_hours": int(total_actual),
+            "total_variance": int(total_variance),
+            "margin_impact_pct": margin_impact
+        },
+        "departments": departments
+    }
+
+@app.post("/labor-narrative")
+async def generate_labor_narrative(data: dict):
+    """Tri-Agent Logic Gate: Real Gemini calls for labor variance narrative."""
+    dept = data.get("department", "Grocery")
+    asyncio.create_task(run_labor_narrative(dept))
+    return {"status": "started", "department": dept}
+
+async def run_labor_narrative(dept: str):
+    """Runs the Tri-Agent chain with Gemini 2.5 Flash for a specific department."""
+    import google.generativeai as genai
+    genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+    model = genai.GenerativeModel("gemini-2.5-flash")
+    
+    sap_df = pd.read_csv("data/mock_sap_pl.csv")
+    pos_df = pd.read_csv("data/mock_pos_sales.csv")
+    
+    sap_row = sap_df[sap_df["department"] == dept].iloc[0] if len(sap_df[sap_df["department"] == dept]) > 0 else None
+    pos_row = pos_df[pos_df["department"] == dept].iloc[0] if len(pos_df[pos_df["department"] == dept]) > 0 else None
+    
+    if sap_row is None:
+        await broadcast_ws({"type": "labor_narrative", "agent": "System", "content": f"No data found for department: {dept}", "done": True})
+        return
+    
+    sap_context = f"Row {sap_row['row_id']}: {dept} dept, Store {sap_row['store_id']}, Actual={sap_row['actual_hours']}hrs, Budget={sap_row['budget_hours']}hrs, Variance={sap_row['variance_pct']}%"
+    pos_context = f"Row {pos_row['row_id']}: {pos_row['transaction_count']} transactions, ${pos_row['sales_volume']} sales, Event='{pos_row['event_name']}', Promo_Flag={pos_row['promo_flag']}" if pos_row is not None else "No POS data available."
+    
+    # AGENT 1: Data Architect (Fact Finder)
+    await broadcast_ws({"type": "labor_narrative", "agent": "Data_Architect", "content": f"Extracting data for {dept}... {sap_context}", "done": False})
+    await asyncio.sleep(1)
+    
+    # AGENT 2: Meijer Policy Bot (Contextualizer)
+    agent2_prompt = f"""You are the Meijer Policy Bot (Contextualizer). You analyze labor variances at Meijer retail stores.
+    
+SAP P&L DATA: {sap_context}
+POS SALES DATA: {pos_context}
+
+Your task: Correlate the labor variance with POS signals. Does the promo/event explain the labor spike? 
+Apply Meijer-specific knowledge: promotions like "Price Drop" require extra stocking hours.
+Be specific about which promo drove the variance. Cite [Source: {sap_row['row_id']}] and [Source: {pos_row['row_id'] if pos_row is not None else 'N/A'}].
+Keep response under 80 words."""
+
+    try:
+        response2 = model.generate_content(agent2_prompt, generation_config={"temperature": 0.1})
+        agent2_text = response2.text
+    except Exception as e:
+        agent2_text = f"Contextualizer error: {str(e)}"
+    
+    await broadcast_ws({"type": "labor_narrative", "agent": "Meijer_Policy_Bot", "content": agent2_text, "done": False})
+    await asyncio.sleep(1)
+    
+    # AGENT 3: Brutal Critic (Verification)
+    agent3_prompt = f"""You are The Brutal Critic at Meijer. Your job is to verify the analysis and prevent hallucination.
+
+SAP DATA: {sap_context}
+POS DATA: {pos_context}
+CONTEXTUALIZER ANALYSIS: {agent2_text}
+
+Your task: Verify the correlation. Is there a direct, provable link between the promo and the labor overage?
+If correlation is strong, approve.
+If correlation is weak or data is missing, state: "Insufficient data to determine root cause. Manual review required."
+Cite your sources with [Source: row_id]. Keep to 60 words."""
+
+    try:
+        response3 = model.generate_content(agent3_prompt, generation_config={"temperature": 0.1})
+        agent3_text = response3.text
+    except Exception as e:
+        agent3_text = f"Verification error: {str(e)}"
+    
+    await broadcast_ws({"type": "labor_narrative", "agent": "The_Brutal_Critic", "content": agent3_text, "done": False})
+    await asyncio.sleep(1)
+    
+    # FINAL: Narrator — synthesize into executive narrative
+    narrator_prompt = f"""You are the Meijer Finance Copilot Narrator. Write a concise, auditable executive narrative.
+
+DEPARTMENT: {dept}
+SAP DATA: {sap_context}
+POS DATA: {pos_context}
+CONTEXTUALIZER ANALYSIS: {agent2_text}
+VERIFICATION: {agent3_text}
+
+Write a 2-3 sentence narrative that:
+1. States the exact variance in hours and dollars (assume $15/hr labor cost)
+2. Explains WHY (citing promos, events, or manual overrides)
+3. Cites sources as [Source: SAP_Row_ID] and [Source: POS_Row_ID]
+4. Frames impact through 1.7% net profit margin lens
+If the critic flagged weak correlation, note that manual review is needed."""
+
+    try:
+        response_final = model.generate_content(narrator_prompt, generation_config={"temperature": 0.1})
+        narrator_text = response_final.text
+    except Exception as e:
+        narrator_text = f"Narrative generation error: {str(e)}"
+    
+    await broadcast_ws({"type": "labor_narrative", "agent": "Narrator", "content": narrator_text, "done": True})
+
+
+@app.get("/vendor-claims")
+async def get_vendor_claims():
+    """Returns vendor claims with cross-referenced receipt data."""
+    claims_df = pd.read_csv("data/mock_vendornet_claims.csv")
+    receipts_df = pd.read_csv("data/mock_edi_receipts.csv")
+    
+    claims = []
+    for _, row in claims_df.iterrows():
+        receipt = receipts_df[receipts_df["claim_id"] == row["claim_id"]]
+        receipt_qty = int(receipt.iloc[0]["receipt_quantity"]) if len(receipt) > 0 else None
+        dock_id = receipt.iloc[0]["dock_receipt_id"] if len(receipt) > 0 else "N/A"
+        receipt_status = receipt.iloc[0]["receipt_status"] if len(receipt) > 0 else "Unknown"
+        
+        delta = int(row["claim_quantity"] - receipt_qty) if receipt_qty is not None else None
+        recoverable = round(row["claim_amount"] * (delta / row["claim_quantity"]), 2) if delta and delta > 0 else 0
+        
+        claims.append({
+            "row_id": row["row_id"],
+            "claim_id": row["claim_id"],
+            "vendor_name": row["vendor_name"],
+            "claim_amount": float(row["claim_amount"]),
+            "claim_quantity": int(row["claim_quantity"]),
+            "receipt_quantity": receipt_qty,
+            "dock_receipt_id": dock_id,
+            "receipt_status": receipt_status,
+            "unit_delta": delta,
+            "recoverable_value": recoverable,
+            "status": row["status"],
+            "dispute_window_days": int(row["dispute_window_days"])
+        })
+    
+    return claims
+
+@app.post("/vendor-dispute")
+async def generate_vendor_dispute(data: dict):
+    """Dispute Shield: Gemini-powered formal dispute letter."""
+    claim_id = data.get("claim_id", "CLM_8849")
+    asyncio.create_task(run_dispute_shield(claim_id))
+    return {"status": "started", "claim_id": claim_id}
+
+async def run_dispute_shield(claim_id: str):
+    """Generates a formal dispute letter using Gemini."""
+    import google.generativeai as genai
+    genai.configure(api_key=os.environ.get("GEMINI_API_KEY"))
+    model = genai.GenerativeModel("gemini-2.5-flash")
+    
+    claims_df = pd.read_csv("data/mock_vendornet_claims.csv")
+    receipts_df = pd.read_csv("data/mock_edi_receipts.csv")
+    
+    claim = claims_df[claims_df["claim_id"] == claim_id]
+    receipt = receipts_df[receipts_df["claim_id"] == claim_id]
+    
+    if len(claim) == 0:
+        await broadcast_ws({"type": "vendor_dispute", "agent": "System", "content": f"Claim {claim_id} not found.", "done": True})
+        return
+    
+    c = claim.iloc[0]
+    r = receipt.iloc[0] if len(receipt) > 0 else None
+    
+    claim_context = f"Claim {c['claim_id']}: {c['vendor_name']}, Amount=${c['claim_amount']}, Claimed Qty={c['claim_quantity']}, Status={c['status']}, Window={c['dispute_window_days']} days"
+    receipt_context = f"Dock Receipt {r['dock_receipt_id']}: PO#{r['po_number']}, Received Qty={r['receipt_quantity']}, Status={r['receipt_status']}" if r is not None else "No receipt record found."
+    
+    # Step 1: Evidence extraction
+    delta = int(c['claim_quantity'] - r['receipt_quantity']) if r is not None else 0
+    await broadcast_ws({"type": "vendor_dispute", "agent": "Data_Architect", 
+                        "content": f"Discrepancy identified: {c['vendor_name']} claims {c['claim_quantity']} units, Dock Receipt {r['dock_receipt_id'] if r is not None else 'N/A'} shows {r['receipt_quantity'] if r is not None else '?'} units. Delta = {delta} units.",
+                        "done": False})
+    await asyncio.sleep(1.5)
+    
+    # Step 2: Gemini generates formal dispute
+    dispute_prompt = f"""You are the Meijer Revenue Recovery Specialist. Draft a formal, professional dispute response for VendorNet.
+
+CLAIM DATA: {claim_context}
+RECEIPT DATA: {receipt_context}
+UNIT DISCREPANCY: {delta} units short
+
+Write a formal dispute letter (150 words max) that:
+1. Opens with "Formal Dispute for {c['claim_id']}"
+2. States the discrepancy between claimed and received quantities
+3. Cites the specific Dock Receipt ID as evidence
+4. References Meijer Supplier Guide Section 29 (90-day dispute window)
+5. States the recoverable amount
+6. Closes with the action required from the vendor"""
+
+    try:
+        response = model.generate_content(dispute_prompt, generation_config={"temperature": 0.1})
+        dispute_text = response.text
+    except Exception as e:
+        dispute_text = f"Dispute generation error: {str(e)}"
+    
+    await broadcast_ws({"type": "vendor_dispute", "agent": "Dispute_Shield", "content": dispute_text, "done": True})
+
+
+async def broadcast_ws(msg: dict):
+    """Utility to broadcast any typed message to all WebSocket connections."""
+    for conn in active_connections:
+        await conn.send_text(json.dumps(msg))
+
+# ═══════════════════════════════════════════════════════
+# EXISTING: Command Center simulation (UNTOUCHED)
+# ═══════════════════════════════════════════════════════
+
 @app.post("/analyze")
 async def start_analysis(data: dict):
     scenario_id = data.get("id", "A")
     asyncio.create_task(simulate_command_center_flow(scenario_id))
     return {"status": "started", "scenario": scenario_id}
+
 
 async def broadcast_command(agent: str, content: str, citation: str = None, action_label: str = None):
     msg = {"agent": agent, "content": content, "citation": citation, "action_label": action_label, "type": "chat"}

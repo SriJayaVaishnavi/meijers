@@ -1,4 +1,7 @@
-row_id,timestamp,transaction_count,sales_volume,event_name
-POS_101,2024-06-01T08:00:00,1150,45000,Summer Staples Price Drop
-POS_102,2024-06-02T08:00:00,1020,38000,Summer Staples Price Drop
-POS_103,2024-06-03T08:00:00,980,32000,Regular
+row_id,timestamp,store_id,department,transaction_count,sales_volume,event_name,promo_flag
+POS_101,2024-06-01T08:00:00,STORE_214,Grocery,1150,45000,Summer Staples Price Drop,A
+POS_102,2024-06-01T08:00:00,STORE_214,Produce,820,28000,Regular,NONE
+POS_103,2024-06-01T08:00:00,STORE_214,Bakery,960,32000,Bakery BOGO Weekend,B
+POS_104,2024-06-01T08:00:00,STORE_214,Deli,540,18000,Regular,NONE
+POS_105,2024-06-01T08:00:00,STORE_214,Pharmacy,310,42000,Regular,NONE
+POS_106,2024-06-01T08:00:00,STORE_214,Front End,1080,38000,Summer Staples Price Drop,A

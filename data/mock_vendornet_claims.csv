@@ -1,4 +1,6 @@
-row_id,timestamp,claim_id,vendor_name,claim_amount,status,dispute_window_days
-VND_301,2024-06-01T08:00:00,CLAIM_8849,Nestle,50000.00,Audit Flag,12
-VND_302,2024-06-02T10:00:00,CLAIM_1022,Kraft,1200.50,Disputed,45
-VND_303,2024-06-05T14:00:00,CLAIM_4055,General Mills,3200.00,Approved,15
+row_id,timestamp,claim_id,vendor_name,claim_amount,claim_quantity,status,dispute_window_days
+VND_301,2024-06-01T08:00:00,CLM_8849,Nestle,50000.00,100,Audit Flag,12
+VND_302,2024-06-02T10:00:00,CLM_1022,Kraft Heinz,1200.50,30,Disputed,45
+VND_303,2024-06-05T14:00:00,CLM_4055,General Mills,3200.00,75,Approved,15
+VND_304,2024-06-08T09:00:00,CLM_7710,Tyson Foods,4500.00,500,Audit Flag,8
+VND_305,2024-06-10T11:00:00,CLM_2290,PepsiCo,2800.00,200,Audit Flag,22
