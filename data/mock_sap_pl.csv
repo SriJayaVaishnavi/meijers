@@ -1,0 +1,4 @@
+row_id,timestamp,store_id,department,actual_hours,budget_hours,variance_pct,labor_to_sales_ratio
+SAP_001,2024-06-01T08:00:00,STORE_214,Grocery,1120,1000,12.0,0.14
+SAP_002,2024-06-02T08:00:00,STORE_101,Produce,1050,1000,5.0,0.11
+SAP_003,2024-06-03T08:00:00,STORE_305,Bakery,1100,1000,10.0,0.13

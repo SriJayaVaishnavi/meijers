@@ -1,0 +1,4 @@
+row_id,timestamp,transaction_count,sales_volume,event_name
+POS_101,2024-06-01T08:00:00,1150,45000,Summer Staples Price Drop
+POS_102,2024-06-02T08:00:00,1020,38000,Summer Staples Price Drop
+POS_103,2024-06-03T08:00:00,980,32000,Regular

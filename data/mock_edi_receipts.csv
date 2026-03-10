@@ -1,0 +1,4 @@
+row_id,timestamp,po_number,receipt_status,proof_of_delivery_link
+EDI_401,2024-05-28T09:00:00,PO_99182,Received,POD_B5512.pdf
+EDI_402,2024-05-30T11:00:00,PO_99185,Shortage,POD_B5515.pdf
+EDI_403,2024-06-01T15:00:00,PO_99190,Received,POD_B5520.pdf

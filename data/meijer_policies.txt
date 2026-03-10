@@ -1,0 +1,4 @@
+Meijer Engineered Labor Standards (ELS):
+- Stocking rates are adjusted for 'Price Drop' events.
+- A 15% increase in transaction volume during a promotion justifies a proportional increase in labor hours for shelf replenishment.
+- Unfilled shifts on weekdays may result in authorized Saturday overtime to maintain store readiness.

@@ -1,0 +1,102 @@
+# Meijer ACT: Margin Protector + Revenue Recovery Panels
+
+> **Rule #1**: Existing Command Center flow is NEVER modified.
+
+## Architecture Overview
+
+```mermaid
+graph LR
+    A[Header Tab Bar] --> B[Command Center - EXISTING]
+    A --> C[Margin Protector - NEW]
+    A --> D[Revenue Recovery - NEW]
+    C --> E["Tri-Agent: Data Architect → Policy Bot → Brutal Critic"]
+    D --> F["Dispute Shield: Claim Ingestion → Evidence Cross-Ref → Formal Letter"]
+    E --> G["Gemini 2.5 Flash (temp=0.1)"]
+    F --> G
+```
+
+---
+
+## Panel A: Margin Protector (Labor Variance Narrator)
+
+### UI Components
+- **KPI Row**: 4 cards — Budgeted Hours, Actual Hours, Total Variance ($), Net Margin Impact (%)
+- **Bar Chart**: Inline SVG — departmental breakdown (Grocery, Produce, Bakery, Deli, Pharmacy, Front End)
+- **AI Narrative Panel**: Click department → triggers Tri-Agent → streams markdown narrative with `[Source: SAP Row X]` citations
+
+### Tri-Agent Logic Gate (REAL Gemini calls)
+
+| Agent | Role | Prompt Focus |
+|-------|------|-------------|
+| **Data Architect** | Fact Finder | Extract exact rows from SAP P&L where `Actual > Budget`. Output raw numbers only. |
+| **Meijer Policy Bot** | Contextualizer | Correlate labor spikes with POS promo flags. Apply Meijer-specific knowledge (e.g., promos require stocking hours). |
+| **Brutal Critic** | Verification | If correlation < threshold, output: *"Insufficient data. Manual review required."* No hallucinations allowed. |
+
+### Backend Endpoints
+- `GET /labor-data` — Reads CSVs, returns department-level KPIs + variance array
+- `POST /labor-narrative` — Sends department data + POS signals to Gemini via Tri-Agent chain. Streams response via WebSocket with `type: "labor_narrative"`
+
+---
+
+## Panel B: Revenue Recovery (VendorNet Dispute Shield)
+
+### UI Components
+- **Claims Table**: Vendor, Amount, Status, Dispute Window countdown (red if < 15 days)
+- **Detail Panel**: Side-by-side SAP Receipt vs VendorNet Claim comparison
+- **Dispute Generator**: Streams a formal letter citing Dock Receipt ID and quantity variance
+- **Actions**: "Export PDF" + "Submit to VendorNet" buttons
+
+### Dispute Shield Logic (REAL Gemini calls)
+1. Ingest claim from [mock_vendornet_claims.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_vendornet_claims.csv)  
+2. Cross-ref against [mock_edi_receipts.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_edi_receipts.csv) for receipt quantities  
+3. Gemini generates formal dispute letter with mandatory `[Source: ...]` citations
+
+### Backend Endpoints
+- `GET /vendor-claims` — Reads CSVs, returns claims with receipt cross-references
+- `POST /vendor-dispute` — Sends claim vs receipt data to Gemini. Streams formal dispute letter via WebSocket with `type: "vendor_dispute"`
+
+---
+
+## AI System Guardrails
+
+All Gemini calls use these constraints:
+- **Model**: `gemini-2.5-flash` | **Temperature**: `0.1`
+- **Mandatory Citations**: Every claim must cite `[Source: SAP Row X]` or `[Source: EDI Row Y]`
+- **Hallucination Guard**: If correlation is weak, agent MUST state *"Manual review required"*
+- **Context Window**: Full mock database (SAP + POS + Vendor) fed in every request
+
+---
+
+## File Changes
+
+### Backend
+#### [MODIFY] [main.py](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/main.py)
+- Add 4 new endpoints (`/labor-data`, `/labor-narrative`, `/vendor-claims`, `/vendor-dispute`)
+- Add Tri-Agent simulation with real Gemini calls
+- Existing endpoints (`/queue`, `/analyze`, `/ws`) untouched
+
+### Frontend
+#### [MODIFY] [App.jsx](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/frontend/src/App.jsx)
+- Add `activeTab` state + tab nav in header
+- Wrap existing code in `{activeTab === 'command' && (...)}`
+- Import and render new components conditionally
+
+#### [NEW] [MarginProtector.jsx](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/frontend/src/MarginProtector.jsx)
+KPI cards, SVG bar chart, AI narrative stream panel
+
+#### [NEW] [RevenueRecovery.jsx](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/frontend/src/RevenueRecovery.jsx)
+Claims table, detail panel, dispute generator
+
+#### [MODIFY] [index.css](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/frontend/src/index.css)
+New classes prefixed `mp-` and `vr-` to avoid conflicts
+
+### Mock Data — expand existing CSVs
+- [mock_sap_pl.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_sap_pl.csv) — add Deli, Pharmacy, Front End rows
+- [mock_pos_sales.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_pos_sales.csv) — add matching POS entries
+- [mock_vendornet_claims.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_vendornet_claims.csv) — add Tyson, PepsiCo claims with quantities
+- [mock_edi_receipts.csv](file:///c:/Users/SRI%20JAYA%20VAISHNAVI/Desktop/Meijer/data/mock_edi_receipts.csv) — add receipt quantities for cross-ref
+
+## Verification
+- Command Center works identically after changes
+- Margin Protector: KPIs populate, chart renders, Gemini narrative streams with citations
+- Revenue Recovery: claims list loads, dispute generates with formal language
