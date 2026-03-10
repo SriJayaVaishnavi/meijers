@@ -33,6 +33,7 @@ llm_config = {"config_list": config_list, "temperature": 0}
 # Global list to store WebSocket connections
 active_connections: List[WebSocket] = []
 
+
 # --- Command Center Agent Definitions (Meijer Executive Grade) ---
 
 manager_agent = autogen.AssistantAgent(
