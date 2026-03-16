@@ -1,181 +1,289 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ShieldAlert, Download, Send } from 'lucide-react';
 import { motion } from 'framer-motion';
+import jsPDF from 'jspdf';
 
 export default function RevenueRecovery() {
-    const [claims, setClaims] = useState([]);
-    const [selectedClaim, setSelectedClaim] = useState(null);
-    const [messages, setMessages] = useState([]);
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [syncStatus, setSyncStatus] = useState(null);
-    const scrollRef = useRef(null);
+  const [claims, setClaims] = useState([]);
+  const [selectedClaim, setSelectedClaim] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [syncStatus, setSyncStatus] = useState(null);
+  const scrollRef = useRef(null);
 
-    useEffect(() => {
-        fetch('http://localhost:8000/vendor-claims')
-            .then(res => res.json())
-            .then(d => setClaims(d))
-            .catch(err => console.error(err));
+  useEffect(() => {
+    fetch('http://localhost:8000/vendor-claims')
+      .then(res => res.json())
+      .then(d => setClaims(d))
+      .catch(err => console.error(err));
 
-        const ws = new WebSocket('ws://localhost:8000/ws');
-        ws.onmessage = (event) => {
-            const msg = JSON.parse(event.data);
-            if (msg.type === 'vendor_dispute') {
-                setMessages(prev => [...prev, msg]);
-                if (msg.done) setIsGenerating(false);
-            }
-        };
-        return () => ws.close();
-    }, []);
+    const ws = new WebSocket('ws://localhost:8000/ws');
+    ws.onmessage = (event) => {
+      const msg = JSON.parse(event.data);
+      if (msg.type === 'vendor_dispute') {
+        setMessages(prev => [...prev, msg]);
+        if (msg.done) setIsGenerating(false);
+      }
+    };
+    return () => ws.close();
+  }, []);
 
-    useEffect(() => {
-        if (scrollRef.current) {
-            scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  const generateDispute = async (claim_id) => {
+    setMessages([]);
+    setSyncStatus(null);
+    setIsGenerating(true);
+    await fetch('http://localhost:8000/vendor-dispute', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ claim_id })
+    });
+  };
+
+  const handleSync = () => {
+    setSyncStatus('processing');
+    setTimeout(() => {
+      setSyncStatus('success');
+    }, 1500);
+  };
+
+  const getStatusStyle = (status) => {
+    const s = status?.toUpperCase();
+    if (s === 'AUDIT FLAG') return 'bg-red-50 text-red-600';
+    if (s === 'DISPUTED') return 'bg-orange-50 text-orange-600';
+    return 'bg-green-50 text-green-600';
+  };
+
+  const exportDisputePDF = () => {
+    if (!selectedClaim || messages.length === 0) return;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4' });
+    const w = doc.internal.pageSize.getWidth();
+    let y = 20;
+
+    // Red header bar
+    doc.setFillColor(200, 16, 46);
+    doc.rect(0, 0, w, 8, 'F');
+
+    // Title
+    doc.setFontSize(8);
+    doc.setTextColor(200, 16, 46);
+    doc.text('MEIJER CORPORATE CONFIDENTIAL', w / 2, y, { align: 'center' });
+    y += 8;
+    doc.setFontSize(16);
+    doc.setTextColor(30, 30, 30);
+    doc.setFont(undefined, 'bold');
+    doc.text('VENDOR DISPUTE LETTER', w / 2, y, { align: 'center' });
+    y += 6;
+    doc.setFontSize(8);
+    doc.setTextColor(150);
+    doc.setFont(undefined, 'normal');
+    doc.text(`Claim: ${selectedClaim.claim_id} | Vendor: ${selectedClaim.vendor_name} | ${new Date().toLocaleDateString()}`, w / 2, y, { align: 'center' });
+    y += 12;
+
+    // Claim summary box
+    doc.setFillColor(248, 250, 252);
+    doc.rect(20, y - 3, w - 40, 35, 'F');
+    doc.setFontSize(8);
+    doc.setTextColor(150);
+    doc.text('CLAIM SUMMARY', 25, y + 2);
+    y += 8;
+    doc.setFontSize(9);
+    doc.setTextColor(60);
+    doc.text(`Vendor: ${selectedClaim.vendor_name}`, 25, y);
+    doc.text(`Claim Amount: $${selectedClaim.claim_amount?.toLocaleString()}`, w / 2, y);
+    y += 6;
+    doc.text(`Claimed Qty: ${selectedClaim.claim_quantity}`, 25, y);
+    doc.text(`Received Qty: ${selectedClaim.receipt_quantity ?? '?'}`, w / 2, y);
+    y += 6;
+    doc.text(`Dock Receipt: ${selectedClaim.dock_receipt_id || 'N/A'}`, 25, y);
+    doc.text(`Dispute Window: ${selectedClaim.dispute_window_days} days`, w / 2, y);
+    y += 6;
+    doc.setTextColor(22, 163, 74);
+    doc.setFont(undefined, 'bold');
+    doc.text(`Recoverable Value: $${selectedClaim.recoverable_value?.toLocaleString()}`, 25, y);
+    doc.setFont(undefined, 'normal');
+    y += 14;
+
+    // Dispute content from agent messages
+    doc.setFontSize(8);
+    doc.setTextColor(150);
+    doc.text('DISPUTE LETTER', 20, y);
+    y += 6;
+
+    const disputeMsg = messages.find(m => m.agent?.toLowerCase().includes('dispute'));
+    const contentMsg = disputeMsg || messages[messages.length - 1];
+    if (contentMsg?.content) {
+      doc.setFontSize(10);
+      doc.setTextColor(30, 30, 30);
+      const lines = doc.splitTextToSize(contentMsg.content, w - 40);
+      lines.forEach((line) => {
+        if (y > 270) {
+          doc.addPage();
+          y = 20;
         }
-    }, [messages]);
+        doc.text(line, 20, y);
+        y += 5;
+      });
+    }
 
-    const generateDispute = async (claim_id) => {
-        setMessages([]);
-        setSyncStatus(null);
-        setIsGenerating(true);
-        await fetch('http://localhost:8000/vendor-dispute', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ claim_id })
-        });
-    };
+    // Footer
+    y += 10;
+    if (y > 270) { doc.addPage(); y = 20; }
+    doc.setDrawColor(230);
+    doc.line(20, y, w - 20, y);
+    y += 6;
+    doc.setFontSize(7);
+    doc.setTextColor(150);
+    doc.text('Generated by Meijer Margin Sentinel — VendorNet Dispute Shield', 20, y);
 
-    const handleSync = () => {
-        setSyncStatus('processing');
-        setTimeout(() => {
-            setSyncStatus('success');
-        }, 1500);
-    };
+    doc.save(`Meijer_Dispute_${selectedClaim.claim_id}_${new Date().toISOString().slice(0,10)}.pdf`);
+  };
 
-    return (
-        <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="vr-container"
-        >
-            <div className="vr-header">
-                <h2>VendorNet Dispute Shield</h2>
-                <p>Revenue Recovery Module</p>
+  return (
+    <div className="grid grid-cols-12 gap-6">
+      {/* Claims Queue */}
+      <div className="col-span-4 bg-white p-6 rounded-2xl border border-slate-200 shadow-sm space-y-4">
+        <h3 className="text-sm font-bold text-slate-800 border-b border-slate-100 pb-4 mb-4">Pending Claims Queue</h3>
+        {claims.map((claim) => (
+          <div
+            key={claim.claim_id}
+            className={`p-4 rounded-xl border transition-colors cursor-pointer group ${
+              selectedClaim?.claim_id === claim.claim_id
+                ? 'border-[#004b91] bg-blue-50/30'
+                : 'border-slate-100 hover:bg-slate-50'
+            }`}
+            onClick={() => {
+              setSelectedClaim(claim);
+              setMessages([]);
+              setSyncStatus(null);
+            }}
+          >
+            <div className="flex justify-between items-start mb-2">
+              <span className="font-bold text-slate-800">{claim.vendor_name}</span>
+              <span className={`text-[9px] font-bold px-2 py-0.5 rounded ${getStatusStyle(claim.status)}`}>
+                {claim.status}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-500 uppercase tracking-tighter">
+              <div>ID: {claim.claim_id}</div>
+              <div className="text-right font-bold text-slate-800">${claim.claim_amount?.toLocaleString()}</div>
+              <div className={`font-bold ${claim.dispute_window_days <= 15 ? 'text-red-500' : 'text-slate-400'}`}>
+                Window: {claim.dispute_window_days} Days
+              </div>
+              <div className="text-right text-green-600">Recoverable: ${claim.recoverable_value?.toLocaleString()}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Detail Panel */}
+      <div className="col-span-8 bg-white p-8 rounded-2xl border border-slate-200 shadow-sm">
+        {selectedClaim ? (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            className="space-y-6"
+          >
+            {/* Cross-Reference Header */}
+            <div className="flex justify-between items-center pb-4 border-b border-slate-100">
+              <h3 className="text-lg font-bold text-slate-800">{selectedClaim.claim_id} - Cross-Reference</h3>
+              <ShieldAlert className="text-[#c8102e] w-5 h-5" />
             </div>
 
-            <div className="vr-content-grid">
-                <div className="vr-claims-section">
-                    <h3>Pending Claims Queue</h3>
-                    <div className="vr-claims-list">
-                        {claims.map((claim) => (
-                            <div
-                                key={claim.claim_id}
-                                className={`vr-claim-card ${selectedClaim?.claim_id === claim.claim_id ? 'active' : ''}`}
-                                onClick={() => {
-                                    setSelectedClaim(claim);
-                                    setMessages([]);
-                                    setSyncStatus(null);
-                                }}
-                            >
-                                <div className="vr-card-top">
-                                    <strong>{claim.vendor_name}</strong>
-                                    <span className={`vr-status ${claim.status.replace(' ', '-').toLowerCase()}`}>
-                                        {claim.status}
-                                    </span>
-                                </div>
-                                <div className="vr-card-mid">
-                                    <span>ID: {claim.claim_id}</span>
-                                    <strong>${claim.claim_amount.toLocaleString()}</strong>
-                                </div>
-                                <div className="vr-card-bottom">
-                                    <span style={{ color: claim.dispute_window_days <= 15 ? '#e31837' : '#a0a0b0' }}>
-                                        Window: {claim.dispute_window_days} Days
-                                    </span>
-                                    <span>Recoverable: ${claim.recoverable_value.toLocaleString()}</span>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
+            {/* Comparison Boxes */}
+            <div className="grid grid-cols-2 gap-6">
+              <div className="p-5 rounded-xl border border-slate-100 bg-red-50/30 border-t-3 border-t-red-500">
+                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">VendorNet Claim</h4>
+                <p className="text-sm text-slate-700 mb-1">Claimed Qty: <strong>{selectedClaim.claim_quantity}</strong></p>
+                <p className="text-sm text-slate-700">Amount: <strong>${selectedClaim.claim_amount?.toLocaleString()}</strong></p>
+              </div>
+              <div className="p-5 rounded-xl border border-slate-100 bg-green-50/30 border-t-3 border-t-green-500">
+                <h4 className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">SAP Dock Receipt</h4>
+                <p className="text-sm text-slate-700 mb-1">Receipt ID: <strong>{selectedClaim.dock_receipt_id}</strong></p>
+                <p className="text-sm text-slate-700">Received Qty: <strong>{selectedClaim.receipt_quantity ?? '?'}</strong></p>
+              </div>
+            </div>
+
+            {/* Generate Button */}
+            <div className="flex justify-end">
+              <button
+                className="bg-[#c8102e] hover:bg-red-700 text-white px-6 py-3 rounded-xl font-bold shadow-lg shadow-red-100 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+                onClick={() => !isGenerating && generateDispute(selectedClaim.claim_id)}
+                disabled={isGenerating || messages.length > 0}
+              >
+                {isGenerating ? 'Shield Active...' : 'Generate Dispute Letter'}
+              </button>
+            </div>
+
+            {/* Dispute Results */}
+            {messages.length > 0 && (
+              <div className="border-t border-slate-100 pt-6 space-y-4">
+                <div className="space-y-3 max-h-[400px] overflow-y-auto" ref={scrollRef}>
+                  {messages.map((msg, idx) => (
+                    <motion.div
+                      initial={{ opacity: 0, x: 10 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      key={idx}
+                      className={`p-4 rounded-lg border ${
+                        msg.agent?.toLowerCase().includes('dispute')
+                          ? 'bg-white border-slate-200 border-t-2 border-t-[#c8102e] shadow-sm'
+                          : 'bg-slate-50 border-slate-100'
+                      }`}
+                    >
+                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter block mb-1">
+                        {msg.agent?.replace(/_/g, ' ')}
+                      </span>
+                      <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{msg.content}</p>
+                    </motion.div>
+                  ))}
+                  {isGenerating && (
+                    <div className="text-center text-xs text-[#004b91] animate-pulse py-4">Synthesizing...</div>
+                  )}
                 </div>
 
-                <div className="vr-detail-section">
-                    {selectedClaim ? (
-                        <motion.div
-                            initial={{ opacity: 0 }}
-                            animate={{ opacity: 1 }}
-                            className="vr-detail-card"
+                {/* Footer Actions */}
+                {!isGenerating && messages.some(m => m.done) && (
+                  <div className="flex gap-3 pt-4">
+                    {!syncStatus ? (
+                      <>
+                        <button onClick={exportDisputePDF} className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-slate-100 text-slate-800 text-xs font-bold hover:bg-slate-200 transition-colors cursor-pointer">
+                          <Download className="w-3.5 h-3.5" /> Export PDF
+                        </button>
+                        <button
+                          className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#004b91] text-white text-xs font-bold hover:bg-blue-800 transition-colors cursor-pointer"
+                          onClick={handleSync}
                         >
-                            <div className="vr-detail-header">
-                                <h3>{selectedClaim.claim_id} - Cross-Reference</h3>
-                                <ShieldAlert color="#e31837" />
-                            </div>
-
-                            <div className="vr-comparison">
-                                <div className="vr-comp-box vendornet">
-                                    <h4>VendorNet Claim</h4>
-                                    <p>Claimed Qty: <strong>{selectedClaim.claim_quantity}</strong></p>
-                                    <p>Amount: ${selectedClaim.claim_amount.toLocaleString()}</p>
-                                </div>
-                                <div className="vr-comp-box sap">
-                                    <h4>SAP Dock Receipt</h4>
-                                    <p>Receipt ID: {selectedClaim.dock_receipt_id}</p>
-                                    <p>Received Qty: <strong>{selectedClaim.receipt_quantity ?? '?'}</strong></p>
-                                </div>
-                            </div>
-
-                            <div className="vr-actions">
-                                <button
-                                    className="vr-btn-generate"
-                                    onClick={() => !isGenerating && generateDispute(selectedClaim.claim_id)}
-                                    disabled={isGenerating || messages.length > 0}
-                                >
-                                    {isGenerating ? 'Shield Active...' : 'Generate Dispute Letter'}
-                                </button>
-                            </div>
-
-                            {messages.length > 0 && (
-                                <div className="vr-dispute-results">
-                                    <div className="vr-console" ref={scrollRef}>
-                                        {messages.map((msg, idx) => (
-                                            <motion.div
-                                                initial={{ opacity: 0, x: 10 }}
-                                                animate={{ opacity: 1, x: 0 }}
-                                                key={idx}
-                                                className={`vr-message ${msg.agent.toLowerCase().split('_')[0]}`}
-                                            >
-                                                <div className="vr-message-header">
-                                                    <strong>{msg.agent.replace(/_/g, ' ')}</strong>
-                                                </div>
-                                                <p>{msg.content}</p>
-                                            </motion.div>
-                                        ))}
-                                        {isGenerating && <div className="vr-loading">Synthesizing...</div>}
-                                    </div>
-
-                                    {!isGenerating && messages.some(m => m.done) && (
-                                        <div className="vr-footer-actions">
-                                            {!syncStatus ? (
-                                                <>
-                                                    <button className="vr-btn-export"><Download size={14} /> Export PDF</button>
-                                                    <button className="vr-btn-sync" onClick={handleSync}><Send size={14} /> Submit to VendorNet CMS</button>
-                                                </>
-                                            ) : syncStatus === 'processing' ? (
-                                                <div className="vr-sync-loader">Authenticating & Uploading Dispute...</div>
-                                            ) : (
-                                                <div className="vr-sync-success">✓ Dispute Successfully Lodged in VendorNet</div>
-                                            )}
-                                        </div>
-                                    )}
-                                </div>
-                            )}
-                        </motion.div>
+                          <Send className="w-3.5 h-3.5" /> Submit to VendorNet CMS
+                        </button>
+                      </>
+                    ) : syncStatus === 'processing' ? (
+                      <div className="flex-1 text-center py-3 bg-blue-50 rounded-lg text-xs text-[#004b91] font-semibold animate-pulse border border-blue-100">
+                        Authenticating & Uploading Dispute...
+                      </div>
                     ) : (
-                        <div className="vr-empty">
-                            <ShieldAlert size={48} color="rgba(255,255,255,0.1)" />
-                            <p>Select a claim to engage the Dispute Shield.</p>
-                        </div>
+                      <div className="flex-1 text-center py-3 bg-green-50 rounded-lg text-xs text-green-700 font-bold border border-green-200">
+                        Dispute Successfully Lodged in VendorNet
+                      </div>
                     )}
-                </div>
-            </div>
-        </motion.div>
-    );
+                  </div>
+                )}
+              </div>
+            )}
+          </motion.div>
+        ) : (
+          /* Empty state */
+          <div className="h-full min-h-[500px] flex flex-col items-center justify-center text-center">
+            <ShieldAlert className="w-16 h-16 text-slate-200 mb-6" />
+            <h3 className="text-xl font-bold text-slate-400 italic">Select a claim to engage the Dispute Shield.</h3>
+            <p className="text-sm text-slate-400 mt-4 max-w-[320px]">Dispute logic automatically pulls Dock Receipts and EDI 856 streams for automated resolution.</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
